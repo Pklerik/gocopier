@@ -1,0 +1,39 @@
+# Binaries for programs and plugins
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Test binary, built with `go test -c`
+*.test
+
+# Output of the go coverage tool
+*.out
+
+# Dependency directories (remove the comment if you want to be explicit and vendors only)
+vendor/
+
+# Go workspace file
+go.work
+
+# Copier generated files
+*_copier.go
+copier_helpers.go
+copier_test.go
+testdata/fixture_generated*/
+cmd/testdata/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# agents
+.gigacode*

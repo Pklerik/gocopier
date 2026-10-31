@@ -1,0 +1,374 @@
+package copier
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestGenerateEndToEnd(t *testing.T) {
+	// Create a temp directory
+	tmpDir := t.TempDir()
+
+	// Copy test fixtures to temp dir
+	fixturePath := filepath.Join("..", "testdata", "fixtures.go")
+	content, err := os.ReadFile(fixturePath)
+	require.NoError(t, err)
+
+	err = os.WriteFile(filepath.Join(tmpDir, "fixtures.go"), content, 0644)
+	require.NoError(t, err)
+
+	// Run Generate
+	cfg := Config{
+		GenerateTests: false,
+		OutputDir:     tmpDir,
+		ExcludeFields: nil,
+	}
+
+	files, err := Generate(tmpDir, cfg)
+	require.NoError(t, err)
+	require.NotEmpty(t, files)
+
+	// Verify files were generated
+	assert.Equal(t, 10, len(files)) // 9 structs + 1 shared helpers
+
+	// Verify each file has content
+	for _, f := range files {
+		assert.NotEmpty(t, f.Content)
+		assert.True(t, strings.Contains(f.Name, "copier"))
+	}
+}
+
+func TestGenerateWithTests(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	fixturePath := filepath.Join("..", "testdata", "fixtures.go")
+	content, err := os.ReadFile(fixturePath)
+	require.NoError(t, err)
+
+	err = os.WriteFile(filepath.Join(tmpDir, "fixtures.go"), content, 0644)
+	require.NoError(t, err)
+
+	cfg := Config{
+		GenerateTests: true,
+		OutputDir:     tmpDir,
+	}
+
+	files, err := Generate(tmpDir, cfg)
+	require.NoError(t, err)
+
+	// Should have copier files + test file
+	var hasTest bool
+	for _, f := range files {
+		if f.Name == "copier_test.go" {
+			hasTest = true
+			break
+		}
+	}
+	assert.True(t, hasTest, "expected copier_test.go to be generated")
+}
+
+func TestGenerateNoTests(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	fixturePath := filepath.Join("..", "testdata", "fixtures.go")
+	content, err := os.ReadFile(fixturePath)
+	require.NoError(t, err)
+
+	err = os.WriteFile(filepath.Join(tmpDir, "fixtures.go"), content, 0644)
+	require.NoError(t, err)
+
+	cfg := Config{
+		GenerateTests: false,
+		OutputDir:     tmpDir,
+	}
+
+	files, err := Generate(tmpDir, cfg)
+	require.NoError(t, err)
+
+	var hasTest bool
+	for _, f := range files {
+		if f.Name == "copier_test.go" {
+			hasTest = true
+			break
+		}
+	}
+	assert.False(t, hasTest, "expected no copier_test.go when GenerateTests is false")
+}
+
+func TestExcludeFields(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	fixturePath := filepath.Join("..", "testdata", "fixtures.go")
+	content, err := os.ReadFile(fixturePath)
+	require.NoError(t, err)
+
+	err = os.WriteFile(filepath.Join(tmpDir, "fixtures.go"), content, 0644)
+	require.NoError(t, err)
+
+	cfg := Config{
+		ExcludeFields: []string{"Tags"},
+	}
+
+	files, err := Generate(tmpDir, cfg)
+	require.NoError(t, err)
+
+	// Verify Tags is not in any generated file
+	for _, f := range files {
+		assert.NotContains(t, string(f.Content), "Tags", "Tags field should be excluded")
+	}
+}
+
+func TestGeneratedCodeCompiles(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	fixturePath := filepath.Join("..", "testdata", "fixtures.go")
+	content, err := os.ReadFile(fixturePath)
+	require.NoError(t, err)
+
+	err = os.WriteFile(filepath.Join(tmpDir, "fixtures.go"), content, 0644)
+	require.NoError(t, err)
+
+	cfg := Config{
+		OutputDir: tmpDir,
+	}
+
+	_, err = Generate(tmpDir, cfg)
+	require.NoError(t, err)
+
+	// Create a go.mod for the temp dir
+	goModContent := "module testdata\ngo 1.21\n"
+	err = os.WriteFile(filepath.Join(tmpDir, "go.mod"), []byte(goModContent), 0644)
+	require.NoError(t, err)
+
+	// Run go build to verify generated code compiles
+	cmd := exec.Command("go", "build", "./...")
+	cmd.Dir = tmpDir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("generated code does not compile: %s\n%s", err, string(out))
+	}
+}
+
+func TestScanFile(t *testing.T) {
+	fixturePath := filepath.Join("..", "testdata", "fixtures.go")
+
+	structs, err := ScanFile(fixturePath, Config{})
+	require.NoError(t, err)
+	require.Len(t, structs, 9)
+
+	// Check User struct
+	var userFound bool
+	for _, si := range structs {
+		if si.Name == "User" {
+			userFound = true
+			assert.Equal(t, "testdata", si.PackageName)
+			assert.Len(t, si.Fields, 5) // Name, Email, Tags, Address, Callback
+		}
+	}
+	assert.True(t, userFound, "expected User struct to be found")
+}
+
+func TestClassifyField(t *testing.T) {
+	tests := []struct {
+		name           string
+		fieldName      string
+		typeName       string
+		isEmbedded     bool
+		expectedIsPtr  bool
+		expectedIsSlice bool
+		expectedIsMap   bool
+		expectedIsArray bool
+		expectedUncopyable bool
+	}{
+		{"string field", "Name", "string", false, false, false, false, false, false},
+		{"pointer field", "Addr", "*Address", false, true, false, false, false, false},
+		{"slice field", "Tags", "[]string", false, false, true, false, false, false},
+		{"map field", "Settings", "map[string]string", false, false, false, true, false, false},
+		{"array field", "Tags", "[3]string", false, false, false, false, true, false},
+		{"chan field", "Ch", "chan int", false, false, false, false, false, true},
+		{"func field", "Cb", "func()", false, false, false, false, false, true},
+		{"embedded field", "", "Base", true, false, false, false, false, false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fi := classifyField(tt.fieldName, tt.typeName, tt.isEmbedded, nil)
+			assert.NotNil(t, fi)
+			assert.Equal(t, tt.expectedIsPtr, fi.IsPointer)
+			assert.Equal(t, tt.expectedIsSlice, fi.IsSlice)
+			assert.Equal(t, tt.expectedIsMap, fi.IsMap)
+			assert.Equal(t, tt.expectedIsArray, fi.IsArray)
+			assert.Equal(t, tt.expectedUncopyable, fi.IsUncopyable)
+		})
+	}
+}
+
+func TestCopyError(t *testing.T) {
+	err := &CopyError{
+		Errors: []error{
+			assert.AnError,
+			assert.AnError,
+		},
+	}
+	assert.NotNil(t, err.Error())
+
+	nilErr := (*CopyError)(nil)
+	assert.NotNil(t, nilErr.Error()) // Should not panic
+}
+
+func TestCopyHelperNil(t *testing.T) {
+	si := &StructInfo{
+		Name:          "User",
+		PackageName:   "test",
+		Fields:        []*FieldInfo{},
+	}
+
+	content, err := GenerateCopierCode(si)
+	require.NoError(t, err)
+	// Verify the generated CopyUser helper handles nil input
+	assert.Contains(t, string(content), "if src == nil")
+	assert.Contains(t, string(content), "return nil, nil")
+}
+
+func TestGenerateScalarFields(t *testing.T) {
+	// Test that scalar fields are copied by value
+	si := &StructInfo{
+		Name:          "TestStruct",
+		PackageName:   "test",
+		Fields: []*FieldInfo{
+			{Name: "Name", TypeName: "string", IsPointer: false, IsSlice: false, IsMap: false, IsArray: false},
+			{Name: "Age", TypeName: "int", IsPointer: false, IsSlice: false, IsMap: false, IsArray: false},
+			{Name: "Active", TypeName: "bool", IsPointer: false, IsSlice: false, IsMap: false, IsArray: false},
+		},
+	}
+
+	content, err := GenerateCopierCode(si)
+	require.NoError(t, err)
+	assert.Contains(t, string(content), "dst.Name = s.Name")
+	assert.Contains(t, string(content), "dst.Age = s.Age")
+	assert.Contains(t, string(content), "dst.Active = s.Active")
+}
+
+func TestCopyPointerFields(t *testing.T) {
+	si := &StructInfo{
+		Name:          "TestStruct",
+		PackageName:   "test",
+		Fields: []*FieldInfo{
+			{Name: "Addr", TypeName: "*Address", IsPointer: true, UnderlyingTypeName: "Address"},
+		},
+	}
+
+	content, err := GenerateCopierCode(si)
+	require.NoError(t, err)
+	assert.Contains(t, string(content), "if s.Addr == nil")
+	assert.Contains(t, string(content), "dst.Addr = &valCopy")
+}
+
+func TestCopySliceFields(t *testing.T) {
+	si := &StructInfo{
+		Name:          "TestStruct",
+		PackageName:   "test",
+		Fields: []*FieldInfo{
+			{Name: "Tags", TypeName: "[]string", IsSlice: true, UnderlyingTypeName: "string"},
+		},
+	}
+
+	content, err := GenerateCopierCode(si)
+	require.NoError(t, err)
+	assert.Contains(t, string(content), "copyStringSlice")
+}
+
+func TestCopyMapFields(t *testing.T) {
+	si := &StructInfo{
+		Name:          "TestStruct",
+		PackageName:   "test",
+		Fields: []*FieldInfo{
+			{Name: "Settings", TypeName: "map[string]string", IsMap: true, UnderlyingTypeName: "string"},
+		},
+	}
+
+	content, err := GenerateCopierCode(si)
+	require.NoError(t, err)
+	assert.Contains(t, string(content), "copyStringMap")
+}
+
+func TestValidateUncopyable(t *testing.T) {
+	si := &StructInfo{
+		Name:          "TestStruct",
+		PackageName:   "test",
+		Fields: []*FieldInfo{
+			{Name: "Ch", TypeName: "chan int", IsUncopyable: true, UncopyableReason: "Ch: channel type cannot be copied"},
+			{Name: "Cb", TypeName: "func()", IsUncopyable: true, UncopyableReason: "Cb: function type cannot be copied"},
+		},
+	}
+
+	content, err := GenerateCopierCode(si)
+	require.NoError(t, err)
+	assert.Contains(t, string(content), "channel type cannot be copied")
+	assert.Contains(t, string(content), "function type cannot be copied")
+}
+
+func TestPublicHelperGenerated(t *testing.T) {
+	si := &StructInfo{
+		Name:          "User",
+		PackageName:   "test",
+		Fields:        []*FieldInfo{},
+	}
+
+	content, err := GenerateCopierCode(si)
+	require.NoError(t, err)
+	assert.Contains(t, string(content), "func CopyUser(ctx context.Context, src *User) (*User, error)")
+}
+
+func TestLargeStructNestedPointer(t *testing.T) {
+	si := &StructInfo{
+		Name:          "LargeStruct",
+		PackageName:   "testdata",
+		Fields: []*FieldInfo{
+			{Name: "NestedStruct1Level", TypeName: "*NestedStruct1Level", IsPointer: true, UnderlyingTypeName: "NestedStruct1Level"},
+			{Name: "NestedStruct1LevelSlice", TypeName: "[]NestedStruct1Level", IsSlice: true, UnderlyingTypeName: "NestedStruct1Level"},
+		},
+	}
+
+	content, err := GenerateCopierCode(si)
+	require.NoError(t, err)
+	assert.Contains(t, string(content), "if s.NestedStruct1Level == nil")
+	assert.Contains(t, string(content), "dst.NestedStruct1Level = &valCopy")
+	assert.Contains(t, string(content), "copyNestedStruct1LevelSlice")
+}
+
+func TestNestedStruct1LevelSlice(t *testing.T) {
+	si := &StructInfo{
+		Name:          "NestedStruct1Level",
+		PackageName:   "testdata",
+		Fields: []*FieldInfo{
+			{Name: "NestedStruct2LevelSlice", TypeName: "[]NestedStruct2Level", IsSlice: true, UnderlyingTypeName: "NestedStruct2Level"},
+		},
+	}
+
+	content, err := GenerateCopierCode(si)
+	require.NoError(t, err)
+	assert.Contains(t, string(content), "copyNestedStruct2LevelSlice")
+}
+
+func TestNestedStruct2LevelScalars(t *testing.T) {
+	si := &StructInfo{
+		Name:          "NestedStruct2Level",
+		PackageName:   "testdata",
+		Fields: []*FieldInfo{
+			{Name: "Base", TypeName: "bool"},
+			{Name: "Sum", TypeName: "float64"},
+		},
+	}
+
+	content, err := GenerateCopierCode(si)
+	require.NoError(t, err)
+	assert.Contains(t, string(content), "dst.Base = s.Base")
+	assert.Contains(t, string(content), "dst.Sum = s.Sum")
+}
