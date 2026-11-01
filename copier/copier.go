@@ -17,6 +17,7 @@ package copier
 
 import (
 	"fmt"
+	"go/ast"
 	"strings"
 )
 
@@ -58,6 +59,8 @@ type StructInfo struct {
 	// referenced by this struct's fields (e.g. {"time": "time", "net/http": "net/http"}).
 	// It also contains the source package's own import path, keyed by its package name.
 	Imports map[string]string
+	// NestedStructs contains local structs reachable through this struct's fields.
+	NestedStructs []*StructInfo
 }
 
 func (cfg Config) outputPackage() string {
@@ -90,6 +93,7 @@ type FieldInfo struct {
 	// UnderlyingTypeName is the base type name for pointer/slice/map types
 	// (e.g. "Address" for "*Address", "string" for "[]string").
 	UnderlyingTypeName string
+	typeExpr           ast.Expr
 }
 
 // copyFunc generates a deep copy of a value of the given type.

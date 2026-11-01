@@ -180,6 +180,160 @@ func TestScanFile(t *testing.T) {
 	assert.True(t, userFound, "expected User struct to be found")
 }
 
+func TestScanPackageDiscoversNestedStructsOnce(t *testing.T) {
+	dir := t.TempDir()
+	writeModuleFile(t, dir, "example.com/nested")
+	source := `package nested
+
+// +copier:generate
+type Root struct {
+	Nodes   []Node
+	ByName  map[string]*Node
+	Node    *Node
+}
+
+type Node struct {
+	Children [2]*Leaf
+	Next     *Node
+}
+
+type Leaf struct {
+	Values []string
+}
+`
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "types.go"), []byte(source), 0644))
+
+	structs, err := ScanPackage(dir, Config{})
+	require.NoError(t, err)
+	require.Len(t, structs, 1)
+	require.Len(t, structs[0].NestedStructs, 2)
+	assert.Equal(t, []string{"Node", "Leaf"}, []string{
+		structs[0].NestedStructs[0].Name,
+		structs[0].NestedStructs[1].Name,
+	})
+}
+
+func TestGenerateRecursivelyCopiesNestedValues(t *testing.T) {
+	dir := t.TempDir()
+	writeModuleFile(t, dir, "example.com/recursive")
+	source := `package fixture
+
+// +copier:generate
+type Root struct {
+	Slice                      []Node
+	Pointer                    *Node
+	Array                      [1]Node
+	Map                        map[string]Node
+	PtrMap                     map[string]*Node
+	NilPointer                 *Node
+	NilSlice                   []Node
+	NilMap                     map[string]Node
+	NestedStruct1LevelSlice    []NestedStruct1Level
+}
+
+type Node struct {
+	Values []string
+	Child  *Leaf
+	Next   *Node
+}
+
+type Leaf struct {
+	Values []string
+}
+
+type NestedStruct1Level struct {
+	NestedStruct2LevelSlice []NestedStruct2Level
+}
+
+type NestedStruct2Level struct {
+	Value string
+}
+`
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "root.go"), []byte(source), 0644))
+	outputDir := filepath.Join(dir, "clone")
+	files, err := Generate(dir, Config{OutputDir: outputDir})
+	require.NoError(t, err)
+	require.Len(t, files, 2)
+	helperContent, err := os.ReadFile(filepath.Join(outputDir, "copier_helpers.go"))
+	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(string(helperContent), "func copierCopyStructNode("))
+	assert.Equal(t, 1, strings.Count(string(helperContent), "func copierCopyStructNestedStruct1Level("))
+	assert.NotContains(t, string(helperContent), "func CopyNode(")
+	publicContent, err := os.ReadFile(filepath.Join(outputDir, "Root_copier.go"))
+	require.NoError(t, err)
+	assert.Contains(t, string(publicContent), "func CopyRoot(")
+	for _, file := range files {
+		assert.NotEqual(t, "Node_copier.go", file.Name)
+		assert.NotEqual(t, "NestedStruct1Level_copier.go", file.Name)
+	}
+
+	testCode := `package clone
+
+import (
+	"context"
+	"testing"
+
+	fixture "example.com/recursive"
+)
+
+func TestRecursiveCopyDoesNotMutateSource(t *testing.T) {
+	newNode := func() fixture.Node {
+		return fixture.Node{Values: []string{"node"}, Child: &fixture.Leaf{Values: []string{"leaf"}}}
+	}
+	src := &fixture.Root{
+		Slice: []fixture.Node{newNode()},
+		Pointer: func() *fixture.Node { n := newNode(); return &n }(),
+		Array: [1]fixture.Node{newNode()},
+		Map: map[string]fixture.Node{"node": newNode()},
+		PtrMap: map[string]*fixture.Node{"node": func() *fixture.Node { n := newNode(); return &n }()},
+		NestedStruct1LevelSlice: []fixture.NestedStruct1Level{
+			{NestedStruct2LevelSlice: []fixture.NestedStruct2Level{{Value: "nested"}}},
+		},
+	}
+	copied, err := CopyRoot(context.Background(), src)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	copied.Slice[0].Values[0] = "changed"
+	copied.Slice[0].Child.Values[0] = "changed"
+	copied.Pointer.Values[0] = "changed"
+	copied.Pointer.Child.Values[0] = "changed"
+	copied.Array[0].Values[0] = "changed"
+	copied.Array[0].Child.Values[0] = "changed"
+	mapValue := copied.Map["node"]
+	mapValue.Values[0] = "changed"
+	mapValue.Child.Values[0] = "changed"
+	copied.Map["node"] = mapValue
+	copied.PtrMap["node"].Values[0] = "changed"
+	copied.PtrMap["node"].Child.Values[0] = "changed"
+	copied.NestedStruct1LevelSlice[0].NestedStruct2LevelSlice[0].Value = "changed"
+
+	if src.Slice[0].Values[0] != "node" || src.Slice[0].Child.Values[0] != "leaf" ||
+		src.Pointer.Values[0] != "node" || src.Pointer.Child.Values[0] != "leaf" ||
+		src.Array[0].Values[0] != "node" || src.Array[0].Child.Values[0] != "leaf" ||
+		src.Map["node"].Values[0] != "node" || src.Map["node"].Child.Values[0] != "leaf" ||
+		src.PtrMap["node"].Values[0] != "node" || src.PtrMap["node"].Child.Values[0] != "leaf" ||
+		src.NestedStruct1LevelSlice[0].NestedStruct2LevelSlice[0].Value != "nested" {
+		t.Fatal("mutating copied nested values changed the source")
+	}
+	if copied.Slice[0].Child == src.Slice[0].Child || copied.Pointer == src.Pointer ||
+		copied.Array[0].Child == src.Array[0].Child || copied.PtrMap["node"] == src.PtrMap["node"] {
+		t.Fatal("nested pointers were not copied")
+	}
+	if copied.NilPointer != nil || copied.NilSlice != nil || copied.NilMap != nil {
+		t.Fatal("nil nested references were not preserved")
+	}
+}
+`
+	require.NoError(t, os.WriteFile(filepath.Join(outputDir, "recursive_test.go"), []byte(testCode), 0644))
+
+	cmd := exec.Command("go", "test", "./...")
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, string(out))
+}
+
 func TestClassifyField(t *testing.T) {
 	tests := []struct {
 		name               string

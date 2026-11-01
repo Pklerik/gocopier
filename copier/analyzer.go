@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -29,28 +30,48 @@ func ScanPackage(dir string, cfg Config) ([]*StructInfo, error) {
 	}
 
 	var structs []*StructInfo
-
 	for _, pkg := range pkgs {
+		var declarations []markedStruct
+		hasMarked := false
 		for _, file := range pkg.Files {
-			marked := findMarkedStructs(fset, file)
-			if len(marked) == 0 {
+			decls := findStructs(fset, file)
+			for _, decl := range decls {
+				if decl.marked {
+					hasMarked = true
+				}
+				declarations = append(declarations, decl)
+			}
+		}
+		if !hasMarked {
+			continue
+		}
+
+		byName := make(map[string]*StructInfo, len(declarations))
+		for _, decl := range declarations {
+			if _, exists := byName[decl.name]; exists {
 				continue
 			}
-			imports, err := sourceImports(file, pkg.Name, dir)
+			imports, err := sourceImports(decl.file, pkg.Name, dir)
 			if err != nil {
 				return nil, err
 			}
-			for _, ms := range marked {
-				fi := classifyFields(ms.fields, cfg.ExcludeFields)
-				if len(fi) > 0 {
-					structs = append(structs, &StructInfo{
-						Name:        ms.name,
-						PackageName: pkg.Name,
-						Fields:      fi,
-						Imports:     imports,
-					})
-				}
+			byName[decl.name] = &StructInfo{
+				Name:        decl.name,
+				PackageName: pkg.Name,
+				Fields:      classifyFields(decl.fields, cfg.ExcludeFields),
+				Imports:     imports,
 			}
+		}
+		for _, decl := range declarations {
+			if !decl.marked {
+				continue
+			}
+			info := byName[decl.name]
+			if len(info.Fields) == 0 {
+				continue
+			}
+			info.NestedStructs = discoverNestedStructs(info, byName)
+			structs = append(structs, info)
 		}
 	}
 
@@ -66,7 +87,13 @@ func ScanFile(filePath string, cfg Config) ([]*StructInfo, error) {
 		return nil, err
 	}
 
-	marked := findMarkedStructs(fset, f)
+	declarations := findStructs(fset, f)
+	var marked []markedStruct
+	for _, decl := range declarations {
+		if decl.marked {
+			marked = append(marked, decl)
+		}
+	}
 	if len(marked) == 0 {
 		return nil, nil
 	}
@@ -74,16 +101,21 @@ func ScanFile(filePath string, cfg Config) ([]*StructInfo, error) {
 	if err != nil {
 		return nil, err
 	}
+	byName := make(map[string]*StructInfo, len(declarations))
+	for _, decl := range declarations {
+		byName[decl.name] = &StructInfo{
+			Name:        decl.name,
+			PackageName: f.Name.Name,
+			Fields:      classifyFields(decl.fields, cfg.ExcludeFields),
+			Imports:     imports,
+		}
+	}
 	var structs []*StructInfo
 	for _, ms := range marked {
-		fi := classifyFields(ms.fields, cfg.ExcludeFields)
-		if len(fi) > 0 {
-			structs = append(structs, &StructInfo{
-				Name:        ms.name,
-				PackageName: f.Name.Name,
-				Fields:      fi,
-				Imports:     imports,
-			})
+		info := byName[ms.name]
+		if len(info.Fields) > 0 {
+			info.NestedStructs = discoverNestedStructs(info, byName)
+			structs = append(structs, info)
 		}
 	}
 
@@ -93,12 +125,15 @@ func ScanFile(filePath string, cfg Config) ([]*StructInfo, error) {
 type markedStruct struct {
 	name   string
 	fields []fieldEntry
+	marked bool
+	file   *ast.File
 }
 
 type fieldEntry struct {
 	name       string
 	typeName   string
 	isEmbedded bool
+	typeExpr   ast.Expr
 }
 
 // extractImports builds a map from package name to import path
@@ -143,8 +178,8 @@ func sourceImports(file *ast.File, packageName, dir string) (map[string]string, 
 	return imports, nil
 }
 
-// findMarkedStructs walks the AST and finds structs preceded by the marker comment.
-func findMarkedStructs(fset *token.FileSet, file *ast.File) []markedStruct {
+// findStructs walks the AST and finds all struct declarations and their marker status.
+func findStructs(fset *token.FileSet, file *ast.File) []markedStruct {
 	var result []markedStruct
 
 	// Build a map from comment position to comment text
@@ -178,37 +213,85 @@ func findMarkedStructs(fset *token.FileSet, file *ast.File) []markedStruct {
 
 			// Check if the previous line has the marker
 			prevLine := int64(fset.Position(ts.Pos()).Line) - 1
-			if _, hasMarker := commentMap[prevLine]; hasMarker {
-				// Extract fields
-				st := ts.Type.(*ast.StructType)
-				var fields []fieldEntry
-				for _, field := range st.Fields.List {
-					for _, name := range field.Names {
-						fields = append(fields, fieldEntry{
-							name:       name.Name,
-							typeName:   typeToString(fset, field.Type),
-							isEmbedded: false,
-						})
-					}
-					// Anonymous/embedded field
-					if field.Names == nil {
-						fields = append(fields, fieldEntry{
-							name:       "",
-							typeName:   typeToString(fset, field.Type),
-							isEmbedded: true,
-						})
-					}
+			_, hasMarker := commentMap[prevLine]
+			st := ts.Type.(*ast.StructType)
+			var fields []fieldEntry
+			for _, field := range st.Fields.List {
+				for _, name := range field.Names {
+					fields = append(fields, fieldEntry{
+						name:       name.Name,
+						typeName:   typeToString(fset, field.Type),
+						isEmbedded: false,
+						typeExpr:   field.Type,
+					})
 				}
-
-				result = append(result, markedStruct{
-					name:   ts.Name.Name,
-					fields: fields,
-				})
+				if field.Names == nil {
+					fields = append(fields, fieldEntry{
+						name:       "",
+						typeName:   typeToString(fset, field.Type),
+						isEmbedded: true,
+						typeExpr:   field.Type,
+					})
+				}
 			}
+
+			result = append(result, markedStruct{
+				name:   ts.Name.Name,
+				fields: fields,
+				marked: hasMarker,
+				file:   file,
+			})
 		}
 	}
 
 	return result
+}
+
+func discoverNestedStructs(root *StructInfo, byName map[string]*StructInfo) []*StructInfo {
+	visited := map[string]bool{root.Name: true}
+	var nested []*StructInfo
+	var visit func(*StructInfo)
+	visit = func(current *StructInfo) {
+		names := make(map[string]bool)
+		for _, field := range current.Fields {
+			if field.IsUncopyable || field.typeExpr == nil {
+				continue
+			}
+			collectNestedStructNames(field.typeExpr, byName, names)
+		}
+		ordered := make([]string, 0, len(names))
+		for name := range names {
+			if !visited[name] {
+				ordered = append(ordered, name)
+			}
+		}
+		sort.Strings(ordered)
+		for _, name := range ordered {
+			visited[name] = true
+			child := byName[name]
+			nested = append(nested, child)
+			visit(child)
+		}
+	}
+	visit(root)
+	return nested
+}
+
+func collectNestedStructNames(expr ast.Expr, byName map[string]*StructInfo, names map[string]bool) {
+	switch typ := expr.(type) {
+	case *ast.Ident:
+		if byName[typ.Name] != nil {
+			names[typ.Name] = true
+		}
+	case *ast.StarExpr:
+		collectNestedStructNames(typ.X, byName, names)
+	case *ast.ArrayType:
+		collectNestedStructNames(typ.Elt, byName, names)
+	case *ast.MapType:
+		collectNestedStructNames(typ.Value, byName, names)
+	case *ast.ParenExpr:
+		collectNestedStructNames(typ.X, byName, names)
+	}
 }
 
 // typeToString converts a Go AST expression to its string representation.
@@ -254,6 +337,7 @@ func classifyFields(fields []fieldEntry, excludeFields []string) []*FieldInfo {
 	for _, f := range fields {
 		fi := classifyField(f.name, f.typeName, f.isEmbedded, excludeFields)
 		if fi != nil {
+			fi.typeExpr = f.typeExpr
 			result = append(result, fi)
 		}
 	}
