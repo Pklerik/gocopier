@@ -21,6 +21,7 @@ go.work
 *_copier.go
 copier_helpers.go
 copier_test.go
+clone/
 testdata/fixture_generated*/
 cmd/testdata/
 
@@ -37,3 +38,4 @@ Thumbs.db
 
 # agents
 .gigacode*
+.github

@@ -4,14 +4,14 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"path/filepath"
 
 	"github.com/user/copier/copier"
 )
 
 func main() {
 	var (
-		outputDir = flag.String("o", "", "output directory (default: same as source)")
+		outputDir = flag.String("o", "./clone", "output directory")
+		outputPkg = flag.String("p", "clone", "generated package name")
 		tests     = flag.Bool("t", false, "generate test files")
 		exclude   = flag.String("e", "", "comma-separated field names to exclude")
 	)
@@ -33,22 +33,11 @@ func main() {
 		}
 	}
 
-	// Determine output directory
-	outDir := *outputDir
-	if outDir == "" {
-		outDir = dir
-	}
-
-	// Ensure output directory exists
-	if err := os.MkdirAll(outDir, 0755); err != nil {
-		fmt.Fprintf(os.Stderr, "Error creating output directory: %v\n", err)
-		os.Exit(1)
-	}
-
 	// Run generator
 	cfg := copier.Config{
 		GenerateTests: *tests,
-		OutputDir:     outDir,
+		OutputDir:     *outputDir,
+		OutputPackage: *outputPkg,
 		ExcludeFields: excludeFields,
 	}
 
@@ -65,8 +54,7 @@ func main() {
 
 	fmt.Printf("Generated %d file(s):\n", len(files))
 	for _, f := range files {
-		outPath := filepath.Join(outDir, f.Name)
-		fmt.Printf("  %s\n", outPath)
+		fmt.Printf("  %s/%s\n", *outputDir, f.Name)
 	}
 }
 

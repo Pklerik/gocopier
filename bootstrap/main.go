@@ -28,6 +28,7 @@ func main() {
 	cfg := copier.Config{
 		GenerateTests: false,
 		OutputDir:     "",
+		OutputPackage: "clone",
 		ExcludeFields: nil,
 	}
 

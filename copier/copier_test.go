@@ -14,6 +14,7 @@ import (
 func TestGenerateEndToEnd(t *testing.T) {
 	// Create a temp directory
 	tmpDir := t.TempDir()
+	writeModuleFile(t, tmpDir, "github.com/user/copier/testdata")
 
 	// Copy test fixtures to temp dir
 	fixturePath := filepath.Join("..", "testdata", "fixtures.go")
@@ -23,10 +24,10 @@ func TestGenerateEndToEnd(t *testing.T) {
 	err = os.WriteFile(filepath.Join(tmpDir, "fixtures.go"), content, 0644)
 	require.NoError(t, err)
 
-	// Run Generate
 	cfg := Config{
 		GenerateTests: false,
-		OutputDir:     tmpDir,
+		OutputDir:     filepath.Join(tmpDir, "clone"),
+		OutputPackage: "clone",
 		ExcludeFields: nil,
 	}
 
@@ -42,10 +43,13 @@ func TestGenerateEndToEnd(t *testing.T) {
 		assert.NotEmpty(t, f.Content)
 		assert.True(t, strings.Contains(f.Name, "copier"))
 	}
+	_, err = os.Stat(filepath.Join(tmpDir, "clone", "User_copier.go"))
+	require.NoError(t, err)
 }
 
 func TestGenerateWithTests(t *testing.T) {
 	tmpDir := t.TempDir()
+	writeModuleFile(t, tmpDir, "github.com/user/copier/testdata")
 
 	fixturePath := filepath.Join("..", "testdata", "fixtures.go")
 	content, err := os.ReadFile(fixturePath)
@@ -56,7 +60,8 @@ func TestGenerateWithTests(t *testing.T) {
 
 	cfg := Config{
 		GenerateTests: true,
-		OutputDir:     tmpDir,
+		OutputDir:     filepath.Join(tmpDir, "clone"),
+		OutputPackage: "clone",
 	}
 
 	files, err := Generate(tmpDir, cfg)
@@ -75,6 +80,7 @@ func TestGenerateWithTests(t *testing.T) {
 
 func TestGenerateNoTests(t *testing.T) {
 	tmpDir := t.TempDir()
+	writeModuleFile(t, tmpDir, "github.com/user/copier/testdata")
 
 	fixturePath := filepath.Join("..", "testdata", "fixtures.go")
 	content, err := os.ReadFile(fixturePath)
@@ -85,7 +91,8 @@ func TestGenerateNoTests(t *testing.T) {
 
 	cfg := Config{
 		GenerateTests: false,
-		OutputDir:     tmpDir,
+		OutputDir:     filepath.Join(tmpDir, "clone"),
+		OutputPackage: "clone",
 	}
 
 	files, err := Generate(tmpDir, cfg)
@@ -103,6 +110,7 @@ func TestGenerateNoTests(t *testing.T) {
 
 func TestExcludeFields(t *testing.T) {
 	tmpDir := t.TempDir()
+	writeModuleFile(t, tmpDir, "github.com/user/copier/testdata")
 
 	fixturePath := filepath.Join("..", "testdata", "fixtures.go")
 	content, err := os.ReadFile(fixturePath)
@@ -112,6 +120,8 @@ func TestExcludeFields(t *testing.T) {
 	require.NoError(t, err)
 
 	cfg := Config{
+		OutputDir:     filepath.Join(tmpDir, "clone"),
+		OutputPackage: "clone",
 		ExcludeFields: []string{"Tags"},
 	}
 
@@ -126,6 +136,7 @@ func TestExcludeFields(t *testing.T) {
 
 func TestGeneratedCodeCompiles(t *testing.T) {
 	tmpDir := t.TempDir()
+	writeModuleFile(t, tmpDir, "testdata")
 
 	fixturePath := filepath.Join("..", "testdata", "fixtures.go")
 	content, err := os.ReadFile(fixturePath)
@@ -135,15 +146,10 @@ func TestGeneratedCodeCompiles(t *testing.T) {
 	require.NoError(t, err)
 
 	cfg := Config{
-		OutputDir: tmpDir,
+		OutputDir: filepath.Join(tmpDir, "clone"),
 	}
 
 	_, err = Generate(tmpDir, cfg)
-	require.NoError(t, err)
-
-	// Create a go.mod for the temp dir
-	goModContent := "module testdata\ngo 1.21\n"
-	err = os.WriteFile(filepath.Join(tmpDir, "go.mod"), []byte(goModContent), 0644)
 	require.NoError(t, err)
 
 	// Run go build to verify generated code compiles
@@ -211,9 +217,9 @@ func TestClassifyField(t *testing.T) {
 
 func TestCopyHelperNil(t *testing.T) {
 	si := &StructInfo{
-		Name:          "User",
-		PackageName:   "test",
-		Fields:        []*FieldInfo{},
+		Name:        "User",
+		PackageName: "test",
+		Fields:      []*FieldInfo{},
 	}
 
 	content, err := GenerateCopierCode(si)
@@ -227,8 +233,8 @@ func TestCopyHelperNil(t *testing.T) {
 func TestGenerateScalarFields(t *testing.T) {
 	// Test that scalar fields are copied by value
 	si := &StructInfo{
-		Name:          "TestStruct",
-		PackageName:   "test",
+		Name:        "TestStruct",
+		PackageName: "test",
 		Fields: []*FieldInfo{
 			{Name: "Name", TypeName: "string", IsPointer: false, IsSlice: false, IsMap: false, IsArray: false},
 			{Name: "Age", TypeName: "int", IsPointer: false, IsSlice: false, IsMap: false, IsArray: false},
@@ -245,8 +251,8 @@ func TestGenerateScalarFields(t *testing.T) {
 
 func TestCopyPointerFields(t *testing.T) {
 	si := &StructInfo{
-		Name:          "TestStruct",
-		PackageName:   "test",
+		Name:        "TestStruct",
+		PackageName: "test",
 		Fields: []*FieldInfo{
 			{Name: "Addr", TypeName: "*Address", IsPointer: true, UnderlyingTypeName: "Address"},
 		},
@@ -260,8 +266,8 @@ func TestCopyPointerFields(t *testing.T) {
 
 func TestCopySliceFields(t *testing.T) {
 	si := &StructInfo{
-		Name:          "TestStruct",
-		PackageName:   "test",
+		Name:        "TestStruct",
+		PackageName: "test",
 		Fields: []*FieldInfo{
 			{Name: "Tags", TypeName: "[]string", IsSlice: true, UnderlyingTypeName: "string"},
 		},
@@ -274,8 +280,8 @@ func TestCopySliceFields(t *testing.T) {
 
 func TestCopyMapFields(t *testing.T) {
 	si := &StructInfo{
-		Name:          "TestStruct",
-		PackageName:   "test",
+		Name:        "TestStruct",
+		PackageName: "test",
 		Fields: []*FieldInfo{
 			{Name: "Settings", TypeName: "map[string]string", IsMap: true, UnderlyingTypeName: "string"},
 		},
@@ -289,8 +295,8 @@ func TestCopyMapFields(t *testing.T) {
 func TestUncopyableFieldsExcluded(t *testing.T) {
 	// Test that uncopyable fields are excluded from generated code
 	si := &StructInfo{
-		Name:          "TestStruct",
-		PackageName:   "test",
+		Name:        "TestStruct",
+		PackageName: "test",
 		Fields: []*FieldInfo{
 			{Name: "Ch", TypeName: "chan int", IsUncopyable: true, UncopyableReason: "Ch: channel type cannot be copied"},
 			{Name: "Cb", TypeName: "func()", IsUncopyable: true, UncopyableReason: "Cb: function type cannot be copied"},
@@ -309,9 +315,9 @@ func TestUncopyableFieldsExcluded(t *testing.T) {
 
 func TestPublicHelperGenerated(t *testing.T) {
 	si := &StructInfo{
-		Name:          "User",
-		PackageName:   "test",
-		Fields:        []*FieldInfo{},
+		Name:        "User",
+		PackageName: "test",
+		Fields:      []*FieldInfo{},
 	}
 
 	content, err := GenerateCopierCode(si)
@@ -321,8 +327,8 @@ func TestPublicHelperGenerated(t *testing.T) {
 
 func TestLargeStructNestedPointer(t *testing.T) {
 	si := &StructInfo{
-		Name:          "LargeStruct",
-		PackageName:   "testdata",
+		Name:        "LargeStruct",
+		PackageName: "testdata",
 		Fields: []*FieldInfo{
 			{Name: "NestedStruct1Level", TypeName: "*NestedStruct1Level", IsPointer: true, UnderlyingTypeName: "NestedStruct1Level"},
 			{Name: "NestedStruct1LevelSlice", TypeName: "[]NestedStruct1Level", IsSlice: true, UnderlyingTypeName: "NestedStruct1Level"},
@@ -338,8 +344,8 @@ func TestLargeStructNestedPointer(t *testing.T) {
 
 func TestNestedStruct1LevelSlice(t *testing.T) {
 	si := &StructInfo{
-		Name:          "NestedStruct1Level",
-		PackageName:   "testdata",
+		Name:        "NestedStruct1Level",
+		PackageName: "testdata",
 		Fields: []*FieldInfo{
 			{Name: "NestedStruct2LevelSlice", TypeName: "[]NestedStruct2Level", IsSlice: true, UnderlyingTypeName: "NestedStruct2Level"},
 		},
@@ -352,8 +358,8 @@ func TestNestedStruct1LevelSlice(t *testing.T) {
 
 func TestNestedStruct2LevelScalars(t *testing.T) {
 	si := &StructInfo{
-		Name:          "NestedStruct2Level",
-		PackageName:   "testdata",
+		Name:        "NestedStruct2Level",
+		PackageName: "testdata",
 		Fields: []*FieldInfo{
 			{Name: "Base", TypeName: "bool"},
 			{Name: "Sum", TypeName: "float64"},
@@ -371,30 +377,111 @@ func TestNestedStruct2LevelScalars(t *testing.T) {
 //
 // Run: go test ./copier -run TestWriteGeneratedFilesForReview -v
 func TestWriteGeneratedFilesForReview(t *testing.T) {
-
-	reviewDir := filepath.Join("..", "testdata", "generated")
+	reviewDir := filepath.Join("..", "testdata", "generated", "clone")
 	os.RemoveAll(reviewDir)
 	require.NoError(t, os.MkdirAll(reviewDir, 0755))
-
-	// Create a temporary source directory with fixtures.go for scanning.
-	// ScanPackage only needs Go source files (parser.ParseDir) — no go.mod required.
-	srcDir := t.TempDir()
-	fixturePath := filepath.Join("..", "testdata", "fixtures.go")
-	content, err := os.ReadFile(fixturePath)
-	require.NoError(t, err)
-	err = os.WriteFile(filepath.Join(srcDir, "fixtures.go"), content, 0644)
-	require.NoError(t, err)
 
 	cfg := Config{
 		GenerateTests: false,
 		OutputDir:     reviewDir,
+		OutputPackage: "clone",
 	}
 
-	files, err := Generate(srcDir, cfg)
+	files, err := Generate(filepath.Join("..", "testdata"), cfg)
 	require.NoError(t, err)
 
 	t.Logf("Generated %d file(s) in %s:", len(files), reviewDir)
 	for _, f := range files {
 		t.Logf("  %s (%d bytes)", f.Name, len(f.Content))
 	}
+}
+
+func TestGenerateDefaultsOutputDir(t *testing.T) {
+	tmpDir := t.TempDir()
+	srcDir := filepath.Join(tmpDir, "src")
+	require.NoError(t, os.MkdirAll(srcDir, 0755))
+	writeModuleFile(t, srcDir, "testdata")
+	writeFixture(t, srcDir)
+
+	workingDir, err := os.Getwd()
+	require.NoError(t, err)
+	require.NoError(t, os.Chdir(tmpDir))
+	t.Cleanup(func() {
+		_ = os.Chdir(workingDir)
+	})
+
+	_, err = Generate(srcDir, Config{})
+	require.NoError(t, err)
+	_, err = os.Stat(filepath.Join(tmpDir, "clone", "User_copier.go"))
+	require.NoError(t, err)
+}
+
+func TestGenerateDefaultsOutputPackage(t *testing.T) {
+	tmpDir := t.TempDir()
+	writeModuleFile(t, tmpDir, "testdata")
+	writeFixture(t, tmpDir)
+
+	_, err := Generate(tmpDir, Config{OutputDir: filepath.Join(tmpDir, "out")})
+	require.NoError(t, err)
+	content, err := os.ReadFile(filepath.Join(tmpDir, "out", "User_copier.go"))
+	require.NoError(t, err)
+	assert.Contains(t, string(content), "package clone")
+}
+
+func TestGenerateUsesConfiguredOutputPackage(t *testing.T) {
+	tmpDir := t.TempDir()
+	writeModuleFile(t, tmpDir, "testdata")
+	writeFixture(t, tmpDir)
+
+	_, err := Generate(tmpDir, Config{
+		OutputDir:     filepath.Join(tmpDir, "out"),
+		OutputPackage: "copies",
+	})
+	require.NoError(t, err)
+	content, err := os.ReadFile(filepath.Join(tmpDir, "out", "User_copier.go"))
+	require.NoError(t, err)
+	assert.Contains(t, string(content), "package copies")
+}
+
+func TestGenerateWhenSourceAndOutputPackageNamesMatch(t *testing.T) {
+	tmpDir := t.TempDir()
+	writeModuleFile(t, tmpDir, "example.com/source")
+	source := "package clone\n\n// +copier:generate\ntype User struct { Name string }\n"
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "user.go"), []byte(source), 0644))
+	outputDir := filepath.Join(tmpDir, "generated")
+
+	_, err := Generate(tmpDir, Config{OutputDir: outputDir, OutputPackage: "clone"})
+	require.NoError(t, err)
+
+	content, err := os.ReadFile(filepath.Join(outputDir, "User_copier.go"))
+	require.NoError(t, err)
+	assert.Contains(t, string(content), `clone "example.com/source"`)
+	assert.Contains(t, string(content), "src *clone.User")
+
+	cmd := exec.Command("go", "test", "./...")
+	cmd.Dir = tmpDir
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, string(out))
+}
+
+func TestGenerateRequiresSourceModulePath(t *testing.T) {
+	tmpDir := t.TempDir()
+	source := "package testdata\n\n// +copier:generate\ntype User struct { Name string }\n"
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "user.go"), []byte(source), 0644))
+
+	_, err := Generate(tmpDir, Config{OutputDir: filepath.Join(tmpDir, "clone")})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "no go.mod found")
+}
+
+func writeModuleFile(t *testing.T, dir, module string) {
+	t.Helper()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module "+module+"\ngo 1.21\n"), 0644))
+}
+
+func writeFixture(t *testing.T, dir string) {
+	t.Helper()
+	content, err := os.ReadFile(filepath.Join("..", "testdata", "fixtures.go"))
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "fixtures.go"), content, 0644))
 }

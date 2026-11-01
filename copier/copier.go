@@ -36,8 +36,11 @@ type Config struct {
 	GenerateTests bool
 
 	// OutputDir is the directory where generated files are written.
-	// If empty, files are returned in-memory only (no disk write).
+	// If empty, files are written to ./clone.
 	OutputDir string
+
+	// OutputPackage is the package name for generated files. If empty, it defaults to "clone".
+	OutputPackage string
 
 	// ExcludeFields is a list of field names to skip during generation.
 	ExcludeFields []string
@@ -53,8 +56,15 @@ type StructInfo struct {
 	Fields []*FieldInfo
 	// Imports maps package names to their import paths for types
 	// referenced by this struct's fields (e.g. {"time": "time", "net/http": "net/http"}).
-	// Used by the emitter to generate correct import blocks.
+	// It also contains the source package's own import path, keyed by its package name.
 	Imports map[string]string
+}
+
+func (cfg Config) outputPackage() string {
+	if cfg.OutputPackage != "" {
+		return cfg.OutputPackage
+	}
+	return "clone"
 }
 
 // FieldInfo holds information about a single struct field.
@@ -96,9 +106,9 @@ func classifyField(fieldName, typeName string, isEmbedded bool, excludeFields []
 	}
 
 	fi := &FieldInfo{
-		Name:             fieldName,
-		TypeName:         typeName,
-		IsEmbedded:       isEmbedded,
+		Name:               fieldName,
+		TypeName:           typeName,
+		IsEmbedded:         isEmbedded,
 		UnderlyingTypeName: typeName,
 	}
 

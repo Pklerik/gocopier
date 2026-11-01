@@ -21,8 +21,7 @@ func TestMainIntegration(t *testing.T) {
 		t.Fatalf("failed to build copier: %s\n%s", err, string(out))
 	}
 
-	// Create temp output directory
-	outputDir := t.TempDir()
+	outputDir := filepath.Join(t.TempDir(), "clone")
 
 	// Run copier
 	cmd := exec.Command(binPath, "-o", outputDir, filepath.Join("..", "..", "testdata"))
@@ -80,7 +79,7 @@ func TestMainIntegrationWithTests(t *testing.T) {
 	}
 
 	// Create temp output directory
-	outputDir := t.TempDir()
+	outputDir := filepath.Join(t.TempDir(), "clone")
 
 	// Run copier with -t flag
 	cmd := exec.Command(binPath, "-o", outputDir, "-t", filepath.Join("..", "..", "testdata"))
@@ -111,7 +110,7 @@ func TestMainIntegrationWithExclude(t *testing.T) {
 	}
 
 	// Create temp output directory
-	outputDir := t.TempDir()
+	outputDir := filepath.Join(t.TempDir(), "clone")
 
 	// Run copier with -e flag to exclude Tags field
 	cmd := exec.Command(binPath, "-o", outputDir, "-e", "Tags", filepath.Join("..", "..", "testdata"))
