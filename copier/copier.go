@@ -21,6 +21,8 @@ import (
 )
 
 // GeneratedFile represents a single file produced by Generate.
+
+// GeneratedFile represents a single file produced by Generate.
 type GeneratedFile struct {
 	// Name is the filename (e.g. "user_copier.go").
 	Name string
@@ -41,26 +43,6 @@ type Config struct {
 	ExcludeFields []string
 }
 
-// CopyError is returned by Validate() when one or more fields cannot be copied.
-// It collects all individual field errors so the user sees every problem at once.
-type CopyError struct {
-	Errors []error
-}
-
-func (e *CopyError) Error() string {
-	if e == nil {
-		return "copy error (nil)"
-	}
-	if len(e.Errors) == 0 {
-		return "copy error: no errors"
-	}
-	msgs := make([]string, len(e.Errors))
-	for i, err := range e.Errors {
-		msgs[i] = err.Error()
-	}
-	return fmt.Sprintf("copy error: %v field(s) cannot be copied: %s", len(msgs), msgs[0])
-}
-
 // StructInfo holds the analyzed information about a marked struct.
 type StructInfo struct {
 	// Name is the struct name (e.g. "User").
@@ -69,6 +51,10 @@ type StructInfo struct {
 	PackageName string
 	// Fields is the list of fields to process.
 	Fields []*FieldInfo
+	// Imports maps package names to their import paths for types
+	// referenced by this struct's fields (e.g. {"time": "time", "net/http": "net/http"}).
+	// Used by the emitter to generate correct import blocks.
+	Imports map[string]string
 }
 
 // FieldInfo holds information about a single struct field.

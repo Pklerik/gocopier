@@ -48,11 +48,6 @@ type WithChannel struct {
 	Name string
 }
 
-// BUG: Currently requires // +copier:generate on every nested struct.
-// DESIRED: Marking only LargeStruct should auto-discover NestedStruct1Level
-// and NestedStruct2Level and generate CopyXxx functions for all of them.
-// TODO: Explore and implement auto-discovery of referenced nested structs.
-//
 // +copier:generate
 type LargeStruct struct {
 	Field1                  bool

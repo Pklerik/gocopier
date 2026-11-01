@@ -20,7 +20,6 @@ func generateTestCode(structs []*StructInfo) ([]byte, error) {
 	for _, si := range structs {
 		buf.WriteString(generateCopyTests(si))
 		buf.WriteString("\n")
-		buf.WriteString(generateValidateTests(si))
 	}
 
 	return buf.Bytes(), nil
@@ -72,42 +71,4 @@ func generateCopyTests(si *StructInfo) string {
 	return buf.String()
 }
 
-// generateValidateTests produces tests for the Validate method.
-func generateValidateTests(si *StructInfo) string {
-	var buf bytes.Buffer
 
-	// Check if there are any uncopyable fields
-	hasUncopyable := false
-	for _, f := range si.Fields {
-		if f.IsUncopyable {
-			hasUncopyable = true
-			break
-		}
-	}
-
-	if !hasUncopyable {
-		buf.WriteString(fmt.Sprintf("func Test%sValidateNoErrors(t *testing.T) {\n", si.Name))
-		buf.WriteString(fmt.Sprintf("\tsrc := &%s{}\n", si.Name))
-		buf.WriteString(fmt.Sprintf("\terr := src.Validate()\n"))
-		buf.WriteString(fmt.Sprintf("\tassert.NoError(t, err)\n"))
-		buf.WriteString("}\n\n")
-		return buf.String()
-	}
-
-	buf.WriteString(fmt.Sprintf("func Test%sValidate(t *testing.T) {\n", si.Name))
-	buf.WriteString(fmt.Sprintf("\tsrc := &%s{}\n", si.Name))
-
-	for _, f := range si.Fields {
-		if f.IsUncopyable && f.IsPointer {
-			buf.WriteString(fmt.Sprintf("\t// Test with %s set\n", f.Name))
-			buf.WriteString(fmt.Sprintf("\tsrc.%s = &%s{}\n", f.Name, f.UnderlyingTypeName))
-			buf.WriteString(fmt.Sprintf("\terr := src.Validate()\n"))
-			buf.WriteString(fmt.Sprintf("\tassert.Error(t, err)\n"))
-			buf.WriteString(fmt.Sprintf("\tassert.IsType(t, &CopyError{}, err)\n\n"))
-		}
-	}
-
-	buf.WriteString("}\n\n")
-
-	return buf.String()
-}

@@ -30,6 +30,7 @@ func ScanPackage(dir string, cfg Config) ([]*StructInfo, error) {
 
 	for _, pkg := range pkgs {
 		for _, file := range pkg.Files {
+			imports := extractImports(file)
 			marked := findMarkedStructs(fset, file)
 			for _, ms := range marked {
 				fi := classifyFields(ms.fields, cfg.ExcludeFields)
@@ -38,6 +39,7 @@ func ScanPackage(dir string, cfg Config) ([]*StructInfo, error) {
 						Name:          ms.name,
 						PackageName:   pkg.Name,
 						Fields:        fi,
+						Imports:       imports,
 					})
 				}
 			}
@@ -56,6 +58,7 @@ func ScanFile(filePath string, cfg Config) ([]*StructInfo, error) {
 		return nil, err
 	}
 
+	imports := extractImports(f)
 	var structs []*StructInfo
 	for _, ms := range findMarkedStructs(fset, f) {
 		fi := classifyFields(ms.fields, cfg.ExcludeFields)
@@ -64,6 +67,7 @@ func ScanFile(filePath string, cfg Config) ([]*StructInfo, error) {
 				Name:          ms.name,
 				PackageName:   f.Name.Name,
 				Fields:        fi,
+				Imports:       imports,
 			})
 		}
 	}
@@ -80,6 +84,35 @@ type fieldEntry struct {
 	name       string
 	typeName   string
 	isEmbedded bool
+}
+
+// extractImports builds a map from package name to import path
+// using the file's import specs. For example:
+//
+//	import "time"        → {"time": "time"}
+//	import "net/http"    → {"http": "net/http"}
+//	import pb "protobuf" → {"pb": "protobuf"}
+func extractImports(f *ast.File) map[string]string {
+	if len(f.Imports) == 0 {
+		return nil
+	}
+	m := make(map[string]string, len(f.Imports))
+	for _, imp := range f.Imports {
+		path := strings.Trim(imp.Path.Value, `"`)
+		var pkgName string
+		if imp.Name != nil {
+			// Explicit package name override (e.g., pb "protobuf")
+			pkgName = imp.Name.Name
+		} else {
+			// Default: last segment of import path
+			pkgName = path
+			if idx := strings.LastIndex(path, "/"); idx >= 0 {
+				pkgName = path[idx+1:]
+			}
+		}
+		m[pkgName] = path
+	}
+	return m
 }
 
 // findMarkedStructs walks the AST and finds structs preceded by the marker comment.

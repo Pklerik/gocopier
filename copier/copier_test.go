@@ -34,8 +34,8 @@ func TestGenerateEndToEnd(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, files)
 
-	// Verify files were generated
-	assert.Equal(t, 10, len(files)) // 9 structs + 1 shared helpers
+	// Verify files were generated (9 structs + 1 shared helpers file = 10)
+	assert.Equal(t, 10, len(files))
 
 	// Verify each file has content
 	for _, f := range files {
@@ -176,14 +176,14 @@ func TestScanFile(t *testing.T) {
 
 func TestClassifyField(t *testing.T) {
 	tests := []struct {
-		name           string
-		fieldName      string
-		typeName       string
-		isEmbedded     bool
-		expectedIsPtr  bool
-		expectedIsSlice bool
-		expectedIsMap   bool
-		expectedIsArray bool
+		name               string
+		fieldName          string
+		typeName           string
+		isEmbedded         bool
+		expectedIsPtr      bool
+		expectedIsSlice    bool
+		expectedIsMap      bool
+		expectedIsArray    bool
 		expectedUncopyable bool
 	}{
 		{"string field", "Name", "string", false, false, false, false, false, false},
@@ -209,19 +209,6 @@ func TestClassifyField(t *testing.T) {
 	}
 }
 
-func TestCopyError(t *testing.T) {
-	err := &CopyError{
-		Errors: []error{
-			assert.AnError,
-			assert.AnError,
-		},
-	}
-	assert.NotNil(t, err.Error())
-
-	nilErr := (*CopyError)(nil)
-	assert.NotNil(t, nilErr.Error()) // Should not panic
-}
-
 func TestCopyHelperNil(t *testing.T) {
 	si := &StructInfo{
 		Name:          "User",
@@ -231,7 +218,8 @@ func TestCopyHelperNil(t *testing.T) {
 
 	content, err := GenerateCopierCode(si)
 	require.NoError(t, err)
-	// Verify the generated CopyUser helper handles nil input
+	// Verify the generated CopyUser function handles nil input
+	assert.Contains(t, string(content), "func CopyUser(ctx context.Context, src *User) (*User, error)")
 	assert.Contains(t, string(content), "if src == nil")
 	assert.Contains(t, string(content), "return nil, nil")
 }
@@ -250,9 +238,9 @@ func TestGenerateScalarFields(t *testing.T) {
 
 	content, err := GenerateCopierCode(si)
 	require.NoError(t, err)
-	assert.Contains(t, string(content), "dst.Name = s.Name")
-	assert.Contains(t, string(content), "dst.Age = s.Age")
-	assert.Contains(t, string(content), "dst.Active = s.Active")
+	assert.Contains(t, string(content), "dst.Name = src.Name")
+	assert.Contains(t, string(content), "dst.Age = src.Age")
+	assert.Contains(t, string(content), "dst.Active = src.Active")
 }
 
 func TestCopyPointerFields(t *testing.T) {
@@ -266,7 +254,7 @@ func TestCopyPointerFields(t *testing.T) {
 
 	content, err := GenerateCopierCode(si)
 	require.NoError(t, err)
-	assert.Contains(t, string(content), "if s.Addr == nil")
+	assert.Contains(t, string(content), "if src.Addr == nil")
 	assert.Contains(t, string(content), "dst.Addr = &valCopy")
 }
 
@@ -281,7 +269,7 @@ func TestCopySliceFields(t *testing.T) {
 
 	content, err := GenerateCopierCode(si)
 	require.NoError(t, err)
-	assert.Contains(t, string(content), "copyStringSlice")
+	assert.Contains(t, string(content), "copyStringSlice(src.Tags)")
 }
 
 func TestCopyMapFields(t *testing.T) {
@@ -295,23 +283,28 @@ func TestCopyMapFields(t *testing.T) {
 
 	content, err := GenerateCopierCode(si)
 	require.NoError(t, err)
-	assert.Contains(t, string(content), "copyStringMap")
+	assert.Contains(t, string(content), "copyStringMap(src.Settings)")
 }
 
-func TestValidateUncopyable(t *testing.T) {
+func TestUncopyableFieldsExcluded(t *testing.T) {
+	// Test that uncopyable fields are excluded from generated code
 	si := &StructInfo{
 		Name:          "TestStruct",
 		PackageName:   "test",
 		Fields: []*FieldInfo{
 			{Name: "Ch", TypeName: "chan int", IsUncopyable: true, UncopyableReason: "Ch: channel type cannot be copied"},
 			{Name: "Cb", TypeName: "func()", IsUncopyable: true, UncopyableReason: "Cb: function type cannot be copied"},
+			{Name: "Name", TypeName: "string"},
 		},
 	}
 
 	content, err := GenerateCopierCode(si)
 	require.NoError(t, err)
-	assert.Contains(t, string(content), "channel type cannot be copied")
-	assert.Contains(t, string(content), "function type cannot be copied")
+	// Uncopyable fields should not appear in the generated copy logic
+	assert.NotContains(t, string(content), "src.Ch")
+	assert.NotContains(t, string(content), "src.Cb")
+	// But copyable fields should be present
+	assert.Contains(t, string(content), "dst.Name = src.Name")
 }
 
 func TestPublicHelperGenerated(t *testing.T) {
@@ -338,9 +331,9 @@ func TestLargeStructNestedPointer(t *testing.T) {
 
 	content, err := GenerateCopierCode(si)
 	require.NoError(t, err)
-	assert.Contains(t, string(content), "if s.NestedStruct1Level == nil")
+	assert.Contains(t, string(content), "if src.NestedStruct1Level == nil")
 	assert.Contains(t, string(content), "dst.NestedStruct1Level = &valCopy")
-	assert.Contains(t, string(content), "copyNestedStruct1LevelSlice")
+	assert.Contains(t, string(content), "copyNestedStruct1LevelSlice(src.NestedStruct1LevelSlice)")
 }
 
 func TestNestedStruct1LevelSlice(t *testing.T) {
@@ -369,6 +362,39 @@ func TestNestedStruct2LevelScalars(t *testing.T) {
 
 	content, err := GenerateCopierCode(si)
 	require.NoError(t, err)
-	assert.Contains(t, string(content), "dst.Base = s.Base")
-	assert.Contains(t, string(content), "dst.Sum = s.Sum")
+	assert.Contains(t, string(content), "dst.Base = src.Base")
+	assert.Contains(t, string(content), "dst.Sum = src.Sum")
+}
+
+// TestWriteGeneratedFilesForReview writes all generated copier files to
+// testdata/generated/ so they can be inspected outside git.
+//
+// Run: go test ./copier -run TestWriteGeneratedFilesForReview -v
+func TestWriteGeneratedFilesForReview(t *testing.T) {
+
+	reviewDir := filepath.Join("..", "testdata", "generated")
+	os.RemoveAll(reviewDir)
+	require.NoError(t, os.MkdirAll(reviewDir, 0755))
+
+	// Create a temporary source directory with fixtures.go for scanning.
+	// ScanPackage only needs Go source files (parser.ParseDir) — no go.mod required.
+	srcDir := t.TempDir()
+	fixturePath := filepath.Join("..", "testdata", "fixtures.go")
+	content, err := os.ReadFile(fixturePath)
+	require.NoError(t, err)
+	err = os.WriteFile(filepath.Join(srcDir, "fixtures.go"), content, 0644)
+	require.NoError(t, err)
+
+	cfg := Config{
+		GenerateTests: false,
+		OutputDir:     reviewDir,
+	}
+
+	files, err := Generate(srcDir, cfg)
+	require.NoError(t, err)
+
+	t.Logf("Generated %d file(s) in %s:", len(files), reviewDir)
+	for _, f := range files {
+		t.Logf("  %s (%d bytes)", f.Name, len(f.Content))
+	}
 }
