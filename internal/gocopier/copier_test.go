@@ -1,4 +1,4 @@
-package copier
+package gocopier
 
 import (
 	"os"
@@ -14,10 +14,10 @@ import (
 func TestGenerateEndToEnd(t *testing.T) {
 	// Create a temp directory
 	tmpDir := t.TempDir()
-	writeModuleFile(t, tmpDir, "github.com/user/copier/testdata")
+	writeModuleFile(t, tmpDir, "github.com/Pklerik/gocopier/testdata")
 
 	// Copy test fixtures to temp dir
-	fixturePath := filepath.Join("..", "testdata", "fixtures.go")
+	fixturePath := filepath.Join("..", "..", "testdata", "fixtures.go")
 	content, err := os.ReadFile(fixturePath)
 	require.NoError(t, err)
 
@@ -49,9 +49,9 @@ func TestGenerateEndToEnd(t *testing.T) {
 
 func TestGenerateWithTests(t *testing.T) {
 	tmpDir := t.TempDir()
-	writeModuleFile(t, tmpDir, "github.com/user/copier/testdata")
+	writeModuleFile(t, tmpDir, "github.com/Pklerik/gocopier/testdata")
 
-	fixturePath := filepath.Join("..", "testdata", "fixtures.go")
+	fixturePath := filepath.Join("..", "..", "testdata", "fixtures.go")
 	content, err := os.ReadFile(fixturePath)
 	require.NoError(t, err)
 
@@ -80,9 +80,9 @@ func TestGenerateWithTests(t *testing.T) {
 
 func TestGenerateNoTests(t *testing.T) {
 	tmpDir := t.TempDir()
-	writeModuleFile(t, tmpDir, "github.com/user/copier/testdata")
+	writeModuleFile(t, tmpDir, "github.com/Pklerik/gocopier/testdata")
 
-	fixturePath := filepath.Join("..", "testdata", "fixtures.go")
+	fixturePath := filepath.Join("..", "..", "testdata", "fixtures.go")
 	content, err := os.ReadFile(fixturePath)
 	require.NoError(t, err)
 
@@ -110,9 +110,9 @@ func TestGenerateNoTests(t *testing.T) {
 
 func TestExcludeFields(t *testing.T) {
 	tmpDir := t.TempDir()
-	writeModuleFile(t, tmpDir, "github.com/user/copier/testdata")
+	writeModuleFile(t, tmpDir, "github.com/Pklerik/gocopier/testdata")
 
-	fixturePath := filepath.Join("..", "testdata", "fixtures.go")
+	fixturePath := filepath.Join("..", "..", "testdata", "fixtures.go")
 	content, err := os.ReadFile(fixturePath)
 	require.NoError(t, err)
 
@@ -138,7 +138,7 @@ func TestGeneratedCodeCompiles(t *testing.T) {
 	tmpDir := t.TempDir()
 	writeModuleFile(t, tmpDir, "testdata")
 
-	fixturePath := filepath.Join("..", "testdata", "fixtures.go")
+	fixturePath := filepath.Join("..", "..", "testdata", "fixtures.go")
 	content, err := os.ReadFile(fixturePath)
 	require.NoError(t, err)
 
@@ -162,7 +162,7 @@ func TestGeneratedCodeCompiles(t *testing.T) {
 }
 
 func TestScanFile(t *testing.T) {
-	fixturePath := filepath.Join("..", "testdata", "fixtures.go")
+	fixturePath := filepath.Join("..", "..", "testdata", "fixtures.go")
 
 	structs, err := ScanFile(fixturePath, Config{})
 	require.NoError(t, err)
@@ -529,9 +529,9 @@ func TestNestedStruct2LevelScalars(t *testing.T) {
 // TestWriteGeneratedFilesForReview writes all generated copier files to
 // testdata/generated/ so they can be inspected outside git.
 //
-// Run: go test ./copier -run TestWriteGeneratedFilesForReview -v
+// Run: go test ./internal/gocopier -run TestWriteGeneratedFilesForReview -v
 func TestWriteGeneratedFilesForReview(t *testing.T) {
-	reviewDir := filepath.Join("..", "testdata", "generated", "clone")
+	reviewDir := filepath.Join("..", "..", "testdata", "generated", "clone")
 	os.RemoveAll(reviewDir)
 	require.NoError(t, os.MkdirAll(reviewDir, 0755))
 
@@ -541,7 +541,7 @@ func TestWriteGeneratedFilesForReview(t *testing.T) {
 		OutputPackage: "clone",
 	}
 
-	files, err := Generate(filepath.Join("..", "testdata"), cfg)
+	files, err := Generate(filepath.Join("..", "..", "testdata"), cfg)
 	require.NoError(t, err)
 
 	t.Logf("Generated %d file(s) in %s:", len(files), reviewDir)
@@ -635,7 +635,7 @@ func writeModuleFile(t *testing.T, dir, module string) {
 
 func writeFixture(t *testing.T, dir string) {
 	t.Helper()
-	content, err := os.ReadFile(filepath.Join("..", "testdata", "fixtures.go"))
+	content, err := os.ReadFile(filepath.Join("..", "..", "testdata", "fixtures.go"))
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "fixtures.go"), content, 0644))
 }

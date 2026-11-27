@@ -8,26 +8,26 @@ import (
 )
 
 func TestMainIntegration(t *testing.T) {
-	// Build the copier binary
-	copierBin, err := os.MkdirTemp("", "copier-bin-")
+	// Build the gocopier binary
+	copierBin, err := os.MkdirTemp("", "gocopier-bin-")
 	if err != nil {
 		t.Fatalf("failed to create temp dir: %v", err)
 	}
 	defer os.RemoveAll(copierBin)
 
-	binPath := filepath.Join(copierBin, "copier")
+	binPath := filepath.Join(copierBin, "gocopier")
 	buildCmd := exec.Command("go", "build", "-o", binPath, ".")
 	if out, err := buildCmd.CombinedOutput(); err != nil {
-		t.Fatalf("failed to build copier: %s\n%s", err, string(out))
+		t.Fatalf("failed to build gocopier: %s\n%s", err, string(out))
 	}
 
 	outputDir := filepath.Join(t.TempDir(), "clone")
 
-	// Run copier
+	// Run gocopier
 	cmd := exec.Command(binPath, "-o", outputDir, filepath.Join("..", "..", "testdata"))
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("copier failed: %s\n%s", err, string(out))
+		t.Fatalf("gocopier failed: %s\n%s", err, string(out))
 	}
 
 	// Verify generated files exist
@@ -65,27 +65,27 @@ func TestMainIntegration(t *testing.T) {
 }
 
 func TestMainIntegrationWithTests(t *testing.T) {
-	// Build the copier binary
-	copierBin, err := os.MkdirTemp("", "copier-bin-")
+	// Build the gocopier binary
+	copierBin, err := os.MkdirTemp("", "gocopier-bin-")
 	if err != nil {
 		t.Fatalf("failed to create temp dir: %v", err)
 	}
 	defer os.RemoveAll(copierBin)
 
-	binPath := filepath.Join(copierBin, "copier")
+	binPath := filepath.Join(copierBin, "gocopier")
 	buildCmd := exec.Command("go", "build", "-o", binPath, ".")
 	if out, err := buildCmd.CombinedOutput(); err != nil {
-		t.Fatalf("failed to build copier: %s\n%s", err, string(out))
+		t.Fatalf("failed to build gocopier: %s\n%s", err, string(out))
 	}
 
 	// Create temp output directory
 	outputDir := filepath.Join(t.TempDir(), "clone")
 
-	// Run copier with -t flag
+	// Run gocopier with -t flag
 	cmd := exec.Command(binPath, "-o", outputDir, "-t", filepath.Join("..", "..", "testdata"))
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("copier failed: %s\n%s", err, string(out))
+		t.Fatalf("gocopier failed: %s\n%s", err, string(out))
 	}
 
 	// Verify test file exists
@@ -96,27 +96,27 @@ func TestMainIntegrationWithTests(t *testing.T) {
 }
 
 func TestMainIntegrationWithExclude(t *testing.T) {
-	// Build the copier binary
-	copierBin, err := os.MkdirTemp("", "copier-bin-")
+	// Build the gocopier binary
+	copierBin, err := os.MkdirTemp("", "gocopier-bin-")
 	if err != nil {
 		t.Fatalf("failed to create temp dir: %v", err)
 	}
 	defer os.RemoveAll(copierBin)
 
-	binPath := filepath.Join(copierBin, "copier")
+	binPath := filepath.Join(copierBin, "gocopier")
 	buildCmd := exec.Command("go", "build", "-o", binPath, ".")
 	if out, err := buildCmd.CombinedOutput(); err != nil {
-		t.Fatalf("failed to build copier: %s\n%s", err, string(out))
+		t.Fatalf("failed to build gocopier: %s\n%s", err, string(out))
 	}
 
 	// Create temp output directory
 	outputDir := filepath.Join(t.TempDir(), "clone")
 
-	// Run copier with -e flag to exclude Tags field
+	// Run gocopier with -e flag to exclude Tags field
 	cmd := exec.Command(binPath, "-o", outputDir, "-e", "Tags", filepath.Join("..", "..", "testdata"))
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("copier failed: %s\n%s", err, string(out))
+		t.Fatalf("gocopier failed: %s\n%s", err, string(out))
 	}
 
 	// Verify Tags is not in any generated file

@@ -1,4 +1,4 @@
-package copier
+package gocopier
 
 import (
 	"os"

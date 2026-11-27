@@ -1,4 +1,4 @@
-//go:generate go run github.com/user/copier/copier.go
+//go:generate go run github.com/Pklerik/gocopier/cmd/gocopier
 
 // Package testdata provides test fixtures for the copier generator.
 //

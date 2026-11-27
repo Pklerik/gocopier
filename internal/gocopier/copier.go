@@ -13,7 +13,7 @@
 // Run:
 //
 //	go generate ./...
-package copier
+package gocopier
 
 import (
 	"fmt"

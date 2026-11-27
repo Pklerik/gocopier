@@ -4,8 +4,9 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 
-	"github.com/user/copier/copier"
+	"github.com/Pklerik/gocopier/internal/gocopier"
 )
 
 func main() {
@@ -18,7 +19,7 @@ func main() {
 	flag.Parse()
 
 	if flag.NArg() == 0 {
-		fmt.Fprintln(os.Stderr, "Usage: copier [flags] <directory>")
+		fmt.Fprintln(os.Stderr, "Usage: gocopier [flags] <directory>")
 		flag.PrintDefaults()
 		os.Exit(1)
 	}
@@ -34,14 +35,14 @@ func main() {
 	}
 
 	// Run generator
-	cfg := copier.Config{
+	cfg := gocopier.Config{
 		GenerateTests: *tests,
 		OutputDir:     *outputDir,
 		OutputPackage: *outputPkg,
 		ExcludeFields: excludeFields,
 	}
 
-	files, err := copier.Generate(dir, cfg)
+	files, err := gocopier.Generate(dir, cfg)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error generating copier code: %v\n", err)
 		os.Exit(1)
@@ -60,36 +61,11 @@ func main() {
 
 func splitCSV(s string) []string {
 	var result []string
-	for _, v := range splitComma(s) {
-		v = trimSpace(v)
+	for _, v := range strings.Split(s, ",") {
+		v = strings.TrimSpace(v)
 		if v != "" {
 			result = append(result, v)
 		}
 	}
 	return result
-}
-
-func splitComma(s string) []string {
-	var result []string
-	start := 0
-	for i := 0; i < len(s); i++ {
-		if s[i] == ',' {
-			result = append(result, s[start:i])
-			start = i + 1
-		}
-	}
-	result = append(result, s[start:])
-	return result
-}
-
-func trimSpace(s string) string {
-	start := 0
-	for start < len(s) && (s[start] == ' ' || s[start] == '\t') {
-		start++
-	}
-	end := len(s)
-	for end > start && (s[end-1] == ' ' || s[end-1] == '\t') {
-		end--
-	}
-	return s[start:end]
 }

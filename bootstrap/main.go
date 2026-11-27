@@ -2,18 +2,18 @@
 //
 // Usage:
 //
-//	go run github.com/user/copier/bootstrap
+//	go run github.com/Pklerik/gocopier/bootstrap
 //
 // Or install:
 //
-//	go install github.com/user/copier/bootstrap@latest
+//	go install github.com/Pklerik/gocopier/bootstrap@latest
 package main
 
 import (
 	"fmt"
 	"os"
 
-	"github.com/user/copier/copier"
+	"github.com/Pklerik/gocopier/internal/gocopier"
 )
 
 func main() {
@@ -25,7 +25,7 @@ func main() {
 	}
 
 	// Default configuration
-	cfg := copier.Config{
+	cfg := gocopier.Config{
 		GenerateTests: false,
 		OutputDir:     "",
 		OutputPackage: "clone",
@@ -33,7 +33,7 @@ func main() {
 	}
 
 	// Scan the current directory
-	files, err := copier.Generate(dir, cfg)
+	files, err := gocopier.Generate(dir, cfg)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)

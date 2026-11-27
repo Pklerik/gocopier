@@ -1,4 +1,4 @@
-module github.com/user/copier
+module github.com/Pklerik/gocopier
 
 go 1.26
 

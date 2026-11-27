@@ -1,4 +1,4 @@
-package copier
+package gocopier
 
 import (
 	"fmt"
@@ -348,8 +348,8 @@ func classifyFields(fields []fieldEntry, excludeFields []string) []*FieldInfo {
 // It reads the module name from go.mod and combines it with the relative
 // path from the module root to the scanned directory.
 //
-// Example: modulePath="github.com/user/copier", dir="testdata"
-// → "github.com/user/copier/testdata"
+// Example: modulePath="github.com/Pklerik/gocopier", dir="testdata"
+// → "github.com/Pklerik/gocopier/testdata"
 func resolveImportPath(dir string) (string, error) {
 	gomodDir := dir
 	for {
